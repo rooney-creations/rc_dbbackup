@@ -1,0 +1,11 @@
+# =============================================================
+# rc_dbbackup — Keys & Channel Configuration
+# =============================================================
+# Put your Discord Webhook URL, Bot Token, and Channel ID here.
+# Feature toggles and timing intervals are in config.js.
+
+WebhookURL: "PASTE_YOUR_DISCORD_WEBHOOK_URL_HERE"
+DiscordBotToken: ""
+ChannelID: ""
+WebhookName: "FiveM Database Backup"
+WebhookAvatar: "https://r2.fivemanage.com/pqluvZ4UzgMb74u4wE0Ei/rc500x500.png"

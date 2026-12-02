@@ -1,5 +1,4 @@
-# Sensitive config & local backup files
-config.yml
+# Local backup files and Discord message tracking
 backups/
 *.sql
 *.sql.gz

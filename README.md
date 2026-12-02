@@ -23,6 +23,12 @@ A lightweight, zero-dependency server-side FiveM resource that automatically exp
 
 ---
 
+## 📸 Preview
+
+![Discord Webhook Backup Preview](assets/preview.jpg)
+
+---
+
 ## 🚀 Installation
 
 1. Place the `rc_dbbackup` folder into your FiveM server's `resources` directory (e.g., `resources/[standalone]/rc_dbbackup`).

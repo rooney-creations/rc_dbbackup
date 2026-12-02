@@ -1,0 +1,10 @@
+# Local backup files and Discord message tracking
+backups/
+*.sql
+*.sql.gz
+discord_messages.json
+graphify-out/
+.planning/
+node_modules/
+.DS_Store
+Thumbs.db

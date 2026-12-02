@@ -32,10 +32,11 @@ A lightweight, zero-dependency server-side FiveM resource that automatically exp
 ## 🚀 Installation
 
 1. Place the `rc_dbbackup` folder into your FiveM server's `resources` directory (e.g., `resources/[standalone]/rc_dbbackup`).
-2. Open `config.js` and paste your **Discord Channel Webhook URL**:
-   ```javascript
-   WebhookURL: "https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN",
+2. Copy `config.example.yml` to `config.yml` and paste your **Discord Channel Webhook URL**:
+   ```yaml
+   WebhookURL: "https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN"
    ```
+   *(Note: `config.yml` is listed in `.gitignore` so your secrets are never accidentally pushed to Git.)*
 3. Add the resource to your `server.cfg`:
    ```cfg
    ensure rc_dbbackup

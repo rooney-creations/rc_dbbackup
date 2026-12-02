@@ -8,7 +8,40 @@ const crypto = require('crypto');
 
 // Load Configuration
 // In FiveM FXServer, config.js is executed first in the shared global scope.
-const BackupConfig = (typeof Config !== 'undefined') ? Config : (typeof global.Config !== 'undefined' ? global.Config : require('./config.js'));
+// If config.yml exists in the resource directory, its values override config.js.
+const BackupConfig = (typeof Config !== 'undefined') ? { ...Config } : (typeof global.Config !== 'undefined' ? { ...global.Config } : { ...require('./config.js') });
+
+(function loadYamlConfig() {
+    try {
+        let basePath = __dirname;
+        try { basePath = GetResourcePath(GetCurrentResourceName()); } catch (e) {}
+        const ymlPath = path.join(basePath, 'config.yml');
+        if (!fs.existsSync(ymlPath)) return;
+
+        const lines = fs.readFileSync(ymlPath, 'utf8').split(/\r?\n/);
+        for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line || line.startsWith('#')) continue;
+            const colonIdx = line.indexOf(':');
+            if (colonIdx === -1) continue;
+
+            const key = line.slice(0, colonIdx).trim();
+            let val = line.slice(colonIdx + 1).trim();
+            if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+                val = val.slice(1, -1);
+            } else if (val === 'true') {
+                val = true;
+            } else if (val === 'false') {
+                val = false;
+            } else if (val !== '' && !isNaN(Number(val))) {
+                val = Number(val);
+            }
+            BackupConfig[key] = val;
+        }
+    } catch (e) {
+        console.warn('^3[rc_dbbackup] [WARN]^0 Failed to parse config.yml, using config.js:', e.message);
+    }
+})();
 
 /**
  * Resolve sensitive credentials from server.cfg convars first, falling back to config.js

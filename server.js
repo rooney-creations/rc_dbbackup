@@ -10,6 +10,51 @@ const crypto = require('crypto');
 // In FiveM FXServer, config.js is executed first in the shared global scope.
 const BackupConfig = (typeof Config !== 'undefined') ? Config : (typeof global.Config !== 'undefined' ? global.Config : require('./config.js'));
 
+/**
+ * Resolve sensitive credentials from server.cfg convars first, falling back to config.js
+ */
+function getWebhookUrl() {
+    try {
+        const convarUrl = GetConvar('rc_dbbackup_webhook', '').trim();
+        if (convarUrl) return convarUrl;
+    } catch (e) {}
+    return BackupConfig.WebhookURL || '';
+}
+
+function getBotToken() {
+    try {
+        const convarToken = GetConvar('rc_dbbackup_bot_token', '').trim();
+        if (convarToken) return convarToken;
+    } catch (e) {}
+    return BackupConfig.DiscordBotToken || '';
+}
+
+/**
+ * Redact sensitive credentials (passwords, webhook tokens, bot tokens) from error strings
+ */
+function sanitizeErrorMessage(msg, dbPassword = '') {
+    let safe = String(msg || 'Unknown error');
+    if (dbPassword && dbPassword.length > 0) {
+        safe = safe.split(dbPassword).join('***');
+    }
+    const webhookUrl = getWebhookUrl();
+    if (webhookUrl && webhookUrl.startsWith('http')) {
+        safe = safe.split(webhookUrl).join('https://discord.com/api/webhooks/***');
+    }
+    const botToken = getBotToken();
+    if (botToken && botToken.length > 0) {
+        safe = safe.split(botToken).join('***');
+    }
+    return safe;
+}
+
+/**
+ * Safely escape MySQL identifiers (table/column names)
+ */
+function escapeSqlIdentifier(identifier) {
+    return '`' + String(identifier).replace(/`/g, '``') + '`';
+}
+
 // Global state
 let isBackupRunning = false;
 let backupTimer = null;
@@ -294,11 +339,11 @@ async function executeInternalExport(dbConfig, outputPath, useGzip) {
 
             // Get Create Table DDL
             try {
-                const createRows = await executeSqlQuery(`SHOW CREATE TABLE \`${tableName}\``);
+                const createRows = await executeSqlQuery(`SHOW CREATE TABLE ${escapeSqlIdentifier(tableName)}`);
                 if (createRows && createRows.length > 0) {
                     const createSql = createRows[0]['Create Table'] || createRows[0]['Create View'] || Object.values(createRows[0])[1];
-                    await writeChunk(`--\n-- Table structure for table \`${tableName}\`\n--\n\n`);
-                    await writeChunk(`DROP TABLE IF EXISTS \`${tableName}\`;\n`);
+                    await writeChunk(`--\n-- Table structure for table ${escapeSqlIdentifier(tableName)}\n--\n\n`);
+                    await writeChunk(`DROP TABLE IF EXISTS ${escapeSqlIdentifier(tableName)};\n`);
                     await writeChunk(`${createSql};\n\n`);
                 }
             } catch (createErr) {
@@ -308,13 +353,13 @@ async function executeInternalExport(dbConfig, outputPath, useGzip) {
 
             // Get Table Data
             try {
-                const rows = await executeSqlQuery(`SELECT * FROM \`${tableName}\``);
+                const rows = await executeSqlQuery(`SELECT * FROM ${escapeSqlIdentifier(tableName)}`);
                 if (rows && rows.length > 0) {
                     const columns = Object.keys(rows[0]);
-                    const escapedCols = columns.map((c) => `\`${c}\``).join(', ');
+                    const escapedCols = columns.map((c) => escapeSqlIdentifier(c)).join(', ');
 
-                    await writeChunk(`--\n-- Dumping data for table \`${tableName}\` (${rows.length} rows)\n--\n\n`);
-                    await writeChunk(`LOCK TABLES \`${tableName}\` WRITE;\n`);
+                    await writeChunk(`--\n-- Dumping data for table ${escapeSqlIdentifier(tableName)} (${rows.length} rows)\n--\n\n`);
+                    await writeChunk(`LOCK TABLES ${escapeSqlIdentifier(tableName)} WRITE;\n`);
 
                     // Write in batches of 200 rows per INSERT statement
                     const batchSize = 200;
@@ -689,9 +734,10 @@ async function manageDiscordBackups(newMsgId, channelId) {
     }
 
     // 1. Optional Bot-Token channel purge (cleans up any older pre-existing messages)
-    if (BackupConfig.DiscordBotToken && BackupConfig.DiscordBotToken.trim().length > 0 && channelId) {
+    const botToken = getBotToken();
+    if (botToken && botToken.length > 0 && channelId) {
         try {
-            await purgeChannelViaBot(channelId, BackupConfig.DiscordBotToken.trim(), maxAllowed);
+            await purgeChannelViaBot(channelId, botToken, maxAllowed);
         } catch (e) {}
     }
 
@@ -700,9 +746,10 @@ async function manageDiscordBackups(newMsgId, channelId) {
         const excessCount = history.length - maxAllowed;
         const toDelete = history.slice(0, excessCount);
         const remaining = history.slice(excessCount);
+        const webhookUrl = getWebhookUrl();
 
         for (const item of toDelete) {
-            await deleteWebhookMessage(BackupConfig.WebhookURL, item.id);
+            await deleteWebhookMessage(webhookUrl, item.id);
             // 250ms delay between deletes to avoid hitting Discord rate limits
             await new Promise((r) => setTimeout(r, 250));
         }
@@ -734,7 +781,7 @@ async function sendDiscordError(errorMessage, dbName) {
             ]
         };
 
-        await sendDiscordWebhook(BackupConfig.WebhookURL, payload, null, null);
+        await sendDiscordWebhook(getWebhookUrl(), payload, null, null);
     } catch (e) {
         log.error(`Failed to send error embed to Discord: ${e.message}`);
     }
@@ -890,7 +937,7 @@ async function performBackup(triggerSource = 'Timer') {
         };
 
         // 4. Send to Discord and retrieve message ID
-        const uploadResult = await sendDiscordWebhook(BackupConfig.WebhookURL, payload, fileBuffer, fileName);
+        const uploadResult = await sendDiscordWebhook(getWebhookUrl(), payload, fileBuffer, fileName);
 
         // 5. Discord Retention Management: Automatically purge older backup messages if exceeding MaxDiscordBackups (15)
         const newMsgId = uploadResult?.message?.id;
@@ -913,13 +960,14 @@ async function performBackup(triggerSource = 'Timer') {
 
         return { success: true, fileName, size: formattedSize, duration: durationSec };
     } catch (error) {
-        log.error(`Backup execution failed: ${error.message}`);
+        const safeError = sanitizeErrorMessage(error.message, dbConfig.password);
+        log.error(`Backup execution failed: ${safeError}`);
         isBackupRunning = false;
 
         // Send alert to Discord
-        await sendDiscordError(error.message, dbConfig.database);
+        await sendDiscordError(safeError, dbConfig.database);
 
-        return { success: false, reason: error.message };
+        return { success: false, reason: safeError };
     }
 }
 
